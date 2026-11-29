@@ -38,7 +38,18 @@ st.set_page_config(page_title="Alvora Universiteti", page_icon="🎓", layout="w
 # Saytning ikki qismi:
 #   /               — ochiq moliya portali (tashrif buyuruvchi yoki hujumchi faqat shuni ko'radi);
 #   /?view=soc      — yashirin SOC bo'limi: kiberxavfsizlik xodimi maxfiy kalitini kiritib kiradi.
-SOC_ACCESS_KEY = os.environ.get("SOC_ACCESS_KEY") or getattr(config, "SOC_ACCESS_KEY", "alvora-soc-2026")
+def _soc_key():
+    """Kalit tartibi: Streamlit Secrets -> muhit o'zgaruvchisi -> config.py."""
+    try:
+        val = st.secrets.get("SOC_ACCESS_KEY")
+        if val:
+            return str(val).strip()
+    except Exception:
+        pass
+    return str(os.environ.get("SOC_ACCESS_KEY") or getattr(config, "SOC_ACCESS_KEY", "alvora-soc-2026")).strip()
+
+
+SOC_ACCESS_KEY = _soc_key()
 SOC_MAX_TRIES, SOC_LOCK_SEC = 5, 60
 WANT_SOC = st.query_params.get("view") == "soc"
 SOC_VIEW = bool(WANT_SOC and st.session_state.get("soc_auth"))
@@ -218,7 +229,8 @@ def soc_gate():
         if locked > 0:
             st.error(T("soc_locked").format(sec=int(locked) + 1))
         elif ok:
-            if hmac.compare_digest(key.encode("utf-8"), SOC_ACCESS_KEY.encode("utf-8")):
+            entered = key.strip().strip('"').strip("'").strip()
+            if hmac.compare_digest(entered.encode("utf-8"), SOC_ACCESS_KEY.encode("utf-8")):
                 st.session_state["soc_auth"] = True
                 st.session_state["soc_fails"] = 0
                 st.rerun()
