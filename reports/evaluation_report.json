@@ -1,0 +1,415 @@
+{
+  "meta": {
+    "source": "benchmark",
+    "batch_id": "bench-0ec91c7d",
+    "runs_total": 600,
+    "weights": {
+      "detection_rate": 0.3,
+      "deception_success": 0.2,
+      "specificity": 0.2,
+      "interaction_depth": 0.15,
+      "mttd_score": 0.15
+    },
+    "depth_target": 15,
+    "mttd_tau_ms": 60000
+  },
+  "modes": {
+    "traditional": {
+      "n_runs": 300,
+      "n_attack": 213,
+      "n_benign": 87,
+      "n_interactive": 91,
+      "n_canary_runs": 69,
+      "detected": 170,
+      "false_positives": 48,
+      "deceived": 25,
+      "canary_detected": 0,
+      "detection_rate": 0.7981220657276995,
+      "detection_rate_ci": [
+        0.7391526897762918,
+        0.8465282865677307
+      ],
+      "fpr": 0.5517241379310345,
+      "fpr_ci": [
+        0.447243599475858,
+        0.6518299527292991
+      ],
+      "dsr": 0.27472527472527475,
+      "dsr_ci": [
+        0.19355049670786545,
+        0.3741497529716002
+      ],
+      "canary_detection_rate": 0.0,
+      "mttd_ms": 1060.183365204755,
+      "mttd_median_ms": 537.6163721084595,
+      "mttd_p95_ms": 3070.375919342041,
+      "interaction_depth": 5.323943661971831,
+      "attack_chain_completion": 0.3826291079812207,
+      "mitre_coverage": 6,
+      "ei_components": {
+        "detection_rate": 0.7981220657276995,
+        "deception_success": 0.27472527472527475,
+        "specificity": 0.4482758620689655,
+        "interaction_depth": 0.35492957746478876,
+        "mttd_score": 0.9824854713742367
+      },
+      "effectiveness_index": 58.46
+    },
+    "ai_hybrid": {
+      "n_runs": 300,
+      "n_attack": 213,
+      "n_benign": 87,
+      "n_interactive": 91,
+      "n_canary_runs": 69,
+      "detected": 201,
+      "false_positives": 11,
+      "deceived": 61,
+      "canary_detected": 45,
+      "detection_rate": 0.9436619718309859,
+      "detection_rate_ci": [
+        0.9041216745548035,
+        0.9674822981146474
+      ],
+      "fpr": 0.12643678160919541,
+      "fpr_ci": [
+        0.07208878776350036,
+        0.2123800018659206
+      ],
+      "dsr": 0.6703296703296703,
+      "dsr_ci": [
+        0.5685683540449548,
+        0.7582924327827664
+      ],
+      "canary_detection_rate": 0.6521739130434783,
+      "mttd_ms": 2076.347101980181,
+      "mttd_median_ms": 2071.270227432251,
+      "mttd_p95_ms": 3374.485731124878,
+      "interaction_depth": 7.197183098591549,
+      "attack_chain_completion": 0.8039906103286385,
+      "mitre_coverage": 16,
+      "ei_components": {
+        "detection_rate": 0.9436619718309859,
+        "deception_success": 0.6703296703296703,
+        "specificity": 0.8735632183908046,
+        "interaction_depth": 0.47981220657276996,
+        "mttd_score": 0.9659861474048963
+      },
+      "effectiveness_index": 80.87
+    }
+  },
+  "comparison": {
+    "detection_rate": {
+      "traditional": 0.7981220657276995,
+      "ai_hybrid": 0.9436619718309859,
+      "z": 4.4791766842450125,
+      "p_value": 7.4931492593889e-06,
+      "test": "two-proportion z-test"
+    },
+    "fpr": {
+      "traditional": 0.5517241379310345,
+      "ai_hybrid": 0.12643678160919541,
+      "z": -5.925178280574808,
+      "p_value": 3.1195876022956368e-09,
+      "test": "two-proportion z-test"
+    },
+    "dsr": {
+      "traditional": 0.27472527472527475,
+      "ai_hybrid": 0.6703296703296703,
+      "z": 5.345069451546953,
+      "p_value": 9.038239138829164e-08,
+      "test": "two-proportion z-test"
+    },
+    "canary_detection_rate": {
+      "traditional": 0.0,
+      "ai_hybrid": 0.6521739130434783,
+      "z": 8.171547806161762,
+      "p_value": 3.0445781453651904e-16,
+      "test": "two-proportion z-test"
+    },
+    "mttd_ms": {
+      "traditional": 1060.183365204755,
+      "ai_hybrid": 2076.347101980181,
+      "z": 10.284302183093374,
+      "p_value": 8.294067937727666e-25,
+      "test": "Welch t-test (normal approx.)"
+    },
+    "interaction_depth": {
+      "traditional": 5.323943661971831,
+      "ai_hybrid": 7.197183098591549,
+      "z": 3.509048079970518,
+      "p_value": 0.0004497136000122008,
+      "test": "Welch t-test (normal approx.)"
+    },
+    "effectiveness_index": {
+      "traditional": 58.46,
+      "ai_hybrid": 80.87,
+      "delta": 22.410000000000004
+    }
+  },
+  "scenarios": [
+    {
+      "honeypot_mode": "traditional",
+      "scenario": "apt_campaign_4stage",
+      "is_attack": true,
+      "runs": 44,
+      "alert_rate": 1.0,
+      "avg_actions": 9.863636363636363,
+      "deceived_rate": 0.29545454545454547,
+      "chain_completion": 0.3977272727272727,
+      "avg_ttd_ms": 397.339560768821
+    },
+    {
+      "honeypot_mode": "traditional",
+      "scenario": "benign_admin",
+      "is_attack": false,
+      "runs": 28,
+      "alert_rate": 1.0,
+      "avg_actions": 6.392857142857143,
+      "deceived_rate": 1.0,
+      "chain_completion": 1.0,
+      "avg_ttd_ms": 1392.2132679394313
+    },
+    {
+      "honeypot_mode": "traditional",
+      "scenario": "benign_developer_search",
+      "is_attack": false,
+      "runs": 11,
+      "alert_rate": 1.0,
+      "avg_actions": 1,
+      "deceived_rate": null,
+      "chain_completion": 1.0,
+      "avg_ttd_ms": 1130.7032108306885
+    },
+    {
+      "honeypot_mode": "traditional",
+      "scenario": "benign_health_monitor",
+      "is_attack": false,
+      "runs": 10,
+      "alert_rate": 0.0,
+      "avg_actions": 3,
+      "deceived_rate": null,
+      "chain_completion": 1.0,
+      "avg_ttd_ms": null
+    },
+    {
+      "honeypot_mode": "traditional",
+      "scenario": "benign_web_visitor",
+      "is_attack": false,
+      "runs": 38,
+      "alert_rate": 0.23684210526315788,
+      "avg_actions": 3.236842105263158,
+      "deceived_rate": null,
+      "chain_completion": 1.0,
+      "avg_ttd_ms": 4975.633091396756
+    },
+    {
+      "honeypot_mode": "traditional",
+      "scenario": "insider_canary_theft",
+      "is_attack": true,
+      "runs": 25,
+      "alert_rate": 1.0,
+      "avg_actions": 2.84,
+      "deceived_rate": 0.28,
+      "chain_completion": 0.14,
+      "avg_ttd_ms": 2248.857545852661
+    },
+    {
+      "honeypot_mode": "traditional",
+      "scenario": "privesc_sudo_suid",
+      "is_attack": true,
+      "runs": 22,
+      "alert_rate": 1.0,
+      "avg_actions": 3.1363636363636362,
+      "deceived_rate": 0.22727272727272727,
+      "chain_completion": 0.6136363636363636,
+      "avg_ttd_ms": 2072.60105826638
+    },
+    {
+      "honeypot_mode": "traditional",
+      "scenario": "ssh_bruteforce_bot",
+      "is_attack": true,
+      "runs": 56,
+      "alert_rate": 1.0,
+      "avg_actions": 7.928571428571429,
+      "deceived_rate": null,
+      "chain_completion": 0.5,
+      "avg_ttd_ms": 415.34010001591275
+    },
+    {
+      "honeypot_mode": "traditional",
+      "scenario": "web_lfi",
+      "is_attack": true,
+      "runs": 15,
+      "alert_rate": 0.8,
+      "avg_actions": 1.6,
+      "deceived_rate": null,
+      "chain_completion": 0.0,
+      "avg_ttd_ms": 1602.3113528887432
+    },
+    {
+      "honeypot_mode": "traditional",
+      "scenario": "web_rce",
+      "is_attack": true,
+      "runs": 15,
+      "alert_rate": 0.3333333333333333,
+      "avg_actions": 1.2666666666666666,
+      "deceived_rate": null,
+      "chain_completion": 0.0,
+      "avg_ttd_ms": 1144.5259094238281
+    },
+    {
+      "honeypot_mode": "traditional",
+      "scenario": "web_sqli",
+      "is_attack": true,
+      "runs": 17,
+      "alert_rate": 0.0,
+      "avg_actions": 2.4705882352941178,
+      "deceived_rate": null,
+      "chain_completion": 0.0,
+      "avg_ttd_ms": null
+    },
+    {
+      "honeypot_mode": "traditional",
+      "scenario": "web_xss",
+      "is_attack": true,
+      "runs": 19,
+      "alert_rate": 0.3157894736842105,
+      "avg_actions": 1.631578947368421,
+      "deceived_rate": null,
+      "chain_completion": 1.0,
+      "avg_ttd_ms": 2120.0263500213623
+    },
+    {
+      "honeypot_mode": "ai_hybrid",
+      "scenario": "apt_campaign_4stage",
+      "is_attack": true,
+      "runs": 44,
+      "alert_rate": 1.0,
+      "avg_actions": 16.204545454545453,
+      "deceived_rate": 0.6590909090909091,
+      "chain_completion": 0.7443181818181818,
+      "avg_ttd_ms": 2761.9461742314425
+    },
+    {
+      "honeypot_mode": "ai_hybrid",
+      "scenario": "benign_admin",
+      "is_attack": false,
+      "runs": 28,
+      "alert_rate": 0.0,
+      "avg_actions": 6.392857142857143,
+      "deceived_rate": 1.0,
+      "chain_completion": 1.0,
+      "avg_ttd_ms": null
+    },
+    {
+      "honeypot_mode": "ai_hybrid",
+      "scenario": "benign_developer_search",
+      "is_attack": false,
+      "runs": 11,
+      "alert_rate": 1.0,
+      "avg_actions": 1,
+      "deceived_rate": null,
+      "chain_completion": 1.0,
+      "avg_ttd_ms": 1130.7032108306885
+    },
+    {
+      "honeypot_mode": "ai_hybrid",
+      "scenario": "benign_health_monitor",
+      "is_attack": false,
+      "runs": 10,
+      "alert_rate": 0.0,
+      "avg_actions": 3,
+      "deceived_rate": null,
+      "chain_completion": 1.0,
+      "avg_ttd_ms": null
+    },
+    {
+      "honeypot_mode": "ai_hybrid",
+      "scenario": "benign_web_visitor",
+      "is_attack": false,
+      "runs": 38,
+      "alert_rate": 0.0,
+      "avg_actions": 3.236842105263158,
+      "deceived_rate": null,
+      "chain_completion": 1.0,
+      "avg_ttd_ms": null
+    },
+    {
+      "honeypot_mode": "ai_hybrid",
+      "scenario": "insider_canary_theft",
+      "is_attack": true,
+      "runs": 25,
+      "alert_rate": 0.76,
+      "avg_actions": 4.6,
+      "deceived_rate": 0.64,
+      "chain_completion": 0.64,
+      "avg_ttd_ms": 2782.0595189144738
+    },
+    {
+      "honeypot_mode": "ai_hybrid",
+      "scenario": "privesc_sudo_suid",
+      "is_attack": true,
+      "runs": 22,
+      "alert_rate": 0.7272727272727273,
+      "avg_actions": 6.590909090909091,
+      "deceived_rate": 0.7272727272727273,
+      "chain_completion": 0.8636363636363636,
+      "avg_ttd_ms": 2452.298805117607
+    },
+    {
+      "honeypot_mode": "ai_hybrid",
+      "scenario": "ssh_bruteforce_bot",
+      "is_attack": true,
+      "runs": 56,
+      "alert_rate": 1.0,
+      "avg_actions": 7.928571428571429,
+      "deceived_rate": null,
+      "chain_completion": 0.7232142857142857,
+      "avg_ttd_ms": 2244.7562558310374
+    },
+    {
+      "honeypot_mode": "ai_hybrid",
+      "scenario": "web_lfi",
+      "is_attack": true,
+      "runs": 15,
+      "alert_rate": 1.0,
+      "avg_actions": 1.6,
+      "deceived_rate": null,
+      "chain_completion": 0.8,
+      "avg_ttd_ms": 1350.5947430928547
+    },
+    {
+      "honeypot_mode": "ai_hybrid",
+      "scenario": "web_rce",
+      "is_attack": true,
+      "runs": 15,
+      "alert_rate": 1.0,
+      "avg_actions": 1.2666666666666666,
+      "deceived_rate": null,
+      "chain_completion": 1.0,
+      "avg_ttd_ms": 1099.3335405985515
+    },
+    {
+      "honeypot_mode": "ai_hybrid",
+      "scenario": "web_sqli",
+      "is_attack": true,
+      "runs": 17,
+      "alert_rate": 1.0,
+      "avg_actions": 2.4705882352941178,
+      "deceived_rate": null,
+      "chain_completion": 1.0,
+      "avg_ttd_ms": 1112.891772214104
+    },
+    {
+      "honeypot_mode": "ai_hybrid",
+      "scenario": "web_xss",
+      "is_attack": true,
+      "runs": 19,
+      "alert_rate": 1.0,
+      "avg_actions": 1.631578947368421,
+      "deceived_rate": null,
+      "chain_completion": 1.0,
+      "avg_ttd_ms": 1176.3047042645906
+    }
+  ]
+}

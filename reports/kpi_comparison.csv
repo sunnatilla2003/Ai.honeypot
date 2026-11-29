@@ -1,0 +1,10 @@
+﻿metric,traditional,ai_hybrid,better
+"MTTD (ms)",1060,2076,Traditional
+"Interaction Depth (actions)",5.32,7.20,AI-Hybrid
+"Deception Success Rate (%)",27.5,67.0,AI-Hybrid
+"False Positive Rate (%)",55.2,12.6,AI-Hybrid
+"Effectiveness Index (0-100)",58.5,80.9,AI-Hybrid
+"Detection Rate (%)",79.8,94.4,AI-Hybrid
+"Canary detection (%)",0.0,65.2,AI-Hybrid
+"Attack chain completion (%)",38.3,80.4,AI-Hybrid
+"MITRE techniques covered",6,16,AI-Hybrid

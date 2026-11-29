@@ -1,0 +1,158 @@
+"""Avtomatik testlar:  python main.py selftest   (yoki: python -m unittest discover tests)"""
+import os
+import tempfile
+import unittest
+
+import config
+
+
+class _TempDB(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self._old = config.DB_PATH
+        config.DB_PATH = os.path.join(self.tmp, "test.db")
+
+    def tearDown(self):
+        from core.database import get_db
+        get_db().close()
+        config.DB_PATH = self._old
+        import core.database as d
+        d._instance = None
+
+
+class TestMitreMapper(unittest.TestCase):
+    def setUp(self):
+        from analytics.mitre_mapper import HybridClassifier, TraditionalSignatures
+        self.h, self.t = HybridClassifier(), TraditionalSignatures()
+
+    def ids(self, dets):
+        return {d.mitre_id for d in dets}
+
+    def test_web_payloads(self):
+        cases = {"1' OR '1'='1": "T1190", "<svg/onload=alert(1)>": "T1059.007",
+                 "../../etc/passwd": "T1083", "127.0.0.1;id": "T1059.004"}
+        for payload, mid in cases.items():
+            self.assertIn(mid, self.ids(self.h.classify_web("GET", "/x", "/x", [payload], {})), payload)
+
+    def test_hybrid_catches_evasion(self):
+        for p in ["NX-1 UNION/**/SELECT a,b FROM t--", "<img src=x onerror&#61;alert(1)>",
+                  "127.0.0.1${IFS}&&${IFS}id"]:
+            self.assertTrue(self.h.classify_web("GET", "/x", "/x", [p], {}), p)
+
+    def test_traditional_misses_evasion(self):
+        self.assertFalse(self.t.classify_web("GET", "/x", "/x?q=a", ["<img src=x onerror&#61;alert(1)>"], {}))
+
+    def test_privesc_commands(self):
+        self.assertIn("T1548.003", self.ids(self.h.classify_command("sudo find . -exec /bin/sh \\; -quit")))
+        self.assertIn("T1548.001", self.ids(self.h.classify_command("chmod u+s /bin/bash")))
+
+    def test_benign_commands_not_flagged_by_hybrid(self):
+        for cmd in ["uptime", "df -h", "docker ps", "tail -n 20 /var/log/nginx/access.log"]:
+            self.assertEqual(self.h.classify_command(cmd), [], cmd)
+
+
+class TestShellEmulator(unittest.TestCase):
+    def test_stateful_shell_and_canary(self):
+        from core.ai_deception import ShellEmulator
+        s = ShellEmulator("admin", use_llm=False)
+        self.assertEqual(s.run("cd /tmp && pwd").output.strip(), "/tmp")
+        self.assertEqual(s.run("echo abc > /tmp/f; cat /tmp/f").output.strip(), "abc")
+        self.assertIn("Permission denied", s.run("cat /etc/shadow").output)
+        s.run("sudo find . -exec /bin/sh \\; -quit")
+        self.assertEqual(s.run("whoami").output.strip(), "root")
+        r = s.run("cat /srv/backup/prod_db_credentials.env")
+        self.assertIn("DB_PASSWORD", r.output)
+        self.assertEqual(r.canary_hits, [("prod_db_credentials.env", "read")])
+
+    def test_static_shell_is_stateless(self):
+        from core.ai_deception import StaticShell
+        s = StaticShell("admin")
+        self.assertNotEqual(s.run("cd /tmp && pwd").output.strip(), "/tmp")
+
+
+class TestEngine(_TempDB):
+    def test_bruteforce_threshold_and_canary(self):
+        from core.engine import HoneypotEngine, VirtualClock
+        eng = HoneypotEngine(config.MODE_HYBRID, "benchmark", clock=VirtualClock(1_000_000), use_llm=False)
+        for pw in ["a", "b", "c"]:
+            s = eng.open_session("ssh", "203.0.113.9")
+            self.assertFalse(eng.authenticate(s, "admin", pw))
+            eng.close_session(s)
+        s = eng.open_session("ssh", "203.0.113.9")
+        self.assertTrue(eng.authenticate(s, "admin", "admin123"))
+        eng.run_command(s, "cat ~/prod_db_credentials.env")
+        eng.close_session(s)
+        rows = eng.db.fetch("SELECT mitre_id, is_canary_triggered FROM attack_logs WHERE mitre_id IS NOT NULL")
+        ids = {r["mitre_id"] for r in rows}
+        self.assertTrue({"T1110.001", "T1078", "T1552.001"} <= ids, ids)
+        self.assertTrue(any(r["is_canary_triggered"] for r in rows))
+
+
+class TestEvaluation(_TempDB):
+    def test_benchmark_and_kpis(self):
+        from analytics import evaluator
+        from simulator.attack_generator import run_benchmark
+        run_benchmark(runs=60, seed=7)
+        res = evaluator.evaluate("benchmark")
+        for mode in config.MODES:
+            k = res["modes"][mode]
+            self.assertEqual(k["n_runs"], 60)
+            self.assertTrue(0 <= k["effectiveness_index"] <= 100)
+            self.assertTrue(0 <= k["fpr"] <= 1 and 0 <= k["dsr"] <= 1)
+
+    def test_wilson(self):
+        from analytics.evaluator import wilson_ci
+        lo, hi = wilson_ci(50, 100)
+        self.assertAlmostEqual(lo, 0.4038, places=3)
+        self.assertAlmostEqual(hi, 0.5962, places=3)
+
+    def test_mcnemar_exact(self):
+        from analytics.evaluator import mcnemar_exact
+        self.assertEqual(mcnemar_exact(0, 0), 1.0)
+        self.assertAlmostEqual(mcnemar_exact(10, 0), 2 / 2 ** 10)        # 0.00195
+        self.assertAlmostEqual(mcnemar_exact(5, 5), 1.0)
+        self.assertAlmostEqual(mcnemar_exact(8, 2), mcnemar_exact(2, 8))  # simmetrik
+
+    def test_paired_design_and_replace(self):
+        """Juftlar soni = ssenariylar soni; benchmark qayta ishga tushsa natija ikki marta sanalmaydi."""
+        from analytics import evaluator
+        from simulator.attack_generator import run_benchmark
+        run_benchmark(runs=40, seed=3)
+        run_benchmark(runs=40, seed=3, replace=True)
+        self.assertEqual(len(evaluator.list_batches("benchmark")), 1)
+        res = evaluator.evaluate("benchmark")
+        self.assertEqual(res["paired"]["n_pairs"], 40)
+        for k in ("detection_rate", "fpr", "dsr", "canary_detection_rate"):
+            self.assertTrue(0.0 <= res["paired"][k]["p_value"] <= 1.0, k)
+
+
+class TestRobustness(_TempDB):
+    def test_web_sessions_are_pruned(self):
+        from core import web_honeypot
+        from core.engine import HoneypotEngine, VirtualClock
+        clock = VirtualClock(1_000_000)
+        portal = web_honeypot.WebPortal(HoneypotEngine(config.MODE_HYBRID, "benchmark", clock=clock,
+                                                      use_llm=False))
+        for i in range(web_honeypot.PRUNE_EVERY):          # cookie'siz bot: har so'rov — yangi sessiya
+            portal.get_session(None, f"203.0.113.{i % 250}", "bot")
+            clock.advance(config.WEB_SESSION_IDLE_SEC + 1)
+        self.assertLess(len(portal.sessions), 5)
+
+    def test_llm_rate_limit(self):
+        from core import ai_deception
+        llm = ai_deception.LLMResponder(api_key="test-key", base_url="http://127.0.0.1:9")
+        llm._recent = [ai_deception.time.monotonic()] * ai_deception.LLM_MAX_CALLS_PER_MIN
+        self.assertIsNone(llm.respond("neofetch", "admin", "/home/admin"))
+        self.assertEqual(llm.calls, 0)                       # chegara: tarmoqqa umuman chiqilmadi
+
+    def test_vfs_file_size_is_capped(self):
+        from core.ai_deception import MAX_FILE_BYTES, ShellEmulator
+        s = ShellEmulator("admin", use_llm=False)
+        big = "A" * 4000
+        for _ in range(400):
+            s.run(f"echo {big} >> /tmp/fill")
+        self.assertLessEqual(len(s.fs.nodes["/tmp/fill"]["c"]), MAX_FILE_BYTES)
+
+
+if __name__ == "__main__":
+    unittest.main()
