@@ -18,6 +18,7 @@ Telegram sozlamasi (Streamlit Secrets yoki muhit o'zgaruvchilari):
 import json
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
@@ -47,6 +48,7 @@ class ActiveResponse:
         self._send = sender or self._telegram_send
         self._clock = clock
         self._recent = {}                      # (ip, mitre) -> oxirgi xabar vaqti
+        self.last_error = ""                   # oxirgi Telegram xatosining tushunarli sababi
         self._lock = threading.Lock()
 
     # ------------------------------------------------------------------ holat
@@ -141,11 +143,43 @@ class ActiveResponse:
     def _deliver(self, text, ip, mitre):
         try:
             ok = self._send(self.token, self.chat_id, text)
-            self._record("telegram", "yuborildi" if ok else "xato", ip, mitre, text)
-            return ok
+            self.last_error = "" if ok else "Telegram javobi: ok=false"
         except Exception as exc:                    # tarmoq yo'q — tizim ishlashda davom etadi
-            self._record("telegram", "xato", ip, mitre, f"{text}\n[{type(exc).__name__}]")
-            return False
+            ok = False
+            self.last_error = self.explain(exc)
+        self._record("telegram", "yuborildi" if ok else "xato", ip, mitre,
+                     text if ok else f"[{self.last_error}]\n{text}")
+        return ok
+
+    @staticmethod
+    def explain(exc):
+        """Telegram xatosini oddiy tilga o'giradi (SOC'da ko'rsatish uchun)."""
+        code, desc = None, ""
+        if isinstance(exc, urllib.error.HTTPError):
+            code = exc.code
+            try:
+                desc = json.loads(exc.read().decode("utf-8", "replace")).get("description", "")
+            except Exception:
+                desc = str(exc.reason)
+        elif isinstance(exc, urllib.error.URLError):
+            return f"Tarmoq xatosi: {exc.reason}"
+        else:
+            return f"{type(exc).__name__}: {exc}"
+        low = desc.lower()
+        if code == 401 or "unauthorized" in low or "not found" == low.strip():
+            hint = "TOKEN noto'g'ri (BotFather bergan tokenni qayta nusxalang)"
+        elif "chat not found" in low:
+            hint = "CHAT_ID noto'g'ri yoki botda Start bosilmagan"
+        elif code == 403 or "forbidden" in low or "blocked" in low or "initiate" in low:
+            hint = "Botda Start bosilmagan yoki bot bloklangan"
+        else:
+            hint = "Telegram so'rovni rad etdi"
+        return f"{hint} — Telegram {code}: {desc}"
+
+    def config_summary(self):
+        tok = self.token
+        masked = f"{tok[:6]}…{tok[-4:]}" if len(tok) > 12 else ("yo'q" if not tok else "juda qisqa")
+        return f"token: {masked} · chat_id: {self.chat_id or 'yo‘q'}"
 
     @staticmethod
     def _telegram_send(token, chat_id, text):

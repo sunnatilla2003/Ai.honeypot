@@ -54,14 +54,23 @@ SOC_ACCESS_KEY = _soc_key()
 
 
 def _secret(name):
-    """Streamlit Secrets -> muhit o'zgaruvchisi -> config.py (Telegram sozlamalari uchun)."""
+    """Streamlit Secrets -> muhit o'zgaruvchisi -> config.py (Telegram sozlamalari uchun).
+    Kalit Secrets'ning ichki bo'limida ([telegram] kabi) yoki kichik harfda yozilgan bo'lsa ham topiladi."""
+    def clean(v):
+        return str(v).strip().strip('"').strip("'").strip()
     try:
-        val = st.secrets.get(name)
-        if val:
-            return str(val).strip()
+        sec = st.secrets
+        for key in (name, name.lower()):
+            if key in sec and not hasattr(sec[key], "keys"):
+                return clean(sec[key])
+        for _k, sub in sec.items():                       # ichki bo'limlar
+            if hasattr(sub, "keys"):
+                for key in (name, name.lower(), name.replace("TELEGRAM_", "").lower()):
+                    if key in sub:
+                        return clean(sub[key])
     except Exception:
         pass
-    return str(os.environ.get(name) or getattr(config, name, "") or "").strip()
+    return clean(os.environ.get(name) or getattr(config, name, "") or "")
 SOC_MAX_TRIES, SOC_LOCK_SEC = 5, 60
 WANT_SOC = st.query_params.get("view") == "soc"
 SOC_VIEW = bool(WANT_SOC and st.session_state.get("soc_auth"))
@@ -812,14 +821,18 @@ with main_tabs[1]:
                     st.rerun(scope="fragment")
         with right:
             st.markdown(f"**{T('ar_log')}**")
+            st.caption(resp.config_summary())
             if st.button("📨 " + T("ar_test"), key="ar_test_btn"):
-                st.success(T("ar_test_ok")) if resp.send_test() else st.warning(T("ar_test_fail"))
+                if resp.send_test():
+                    st.success(T("ar_test_ok"))
+                else:
+                    st.warning(T("ar_test_fail") + (f"\n\n**{resp.last_error}**" if resp.last_error else ""))
             if notes:
                 st_map = {"yuborildi": T("ar_st_sent"), "xato": T("ar_st_err"), "o'chirilgan": T("ar_st_off")}
                 st.dataframe(pd.DataFrame([{T("col_time"): _fmt_time(n["ts"]),
                                             T("ar_c_status"): st_map.get(n["status"], n["status"]),
                                             "MITRE": n["mitre_id"] or "",
-                                            T("ar_c_text"): (n["text"] or "").split("\n")[1:2][0]
+                                            T("ar_c_text"): (n["text"] or "").split("\n")[0 if n["status"] == "xato" else 1]
                                             if "\n" in (n["text"] or "") else n["text"]} for n in notes]),
                              width="stretch", hide_index=True, height=min(300, 38 + 35 * len(notes)))
 

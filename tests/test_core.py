@@ -215,5 +215,18 @@ class TestActiveResponse(_TempDB):
         self.assertIn("iptables -A INPUT -s 192.0.2.1 -j DROP", resp.firewall_rules())
 
 
+class TestTelegramErrors(unittest.TestCase):
+    def test_explain_chat_not_found(self):
+        import io
+        import urllib.error
+        from core.response import ActiveResponse
+        e = urllib.error.HTTPError("u", 400, "Bad Request", {}, io.BytesIO(b'{"ok":false,"description":"Bad Request: chat not found"}'))
+        self.assertIn("CHAT_ID", ActiveResponse.explain(e))
+        e = urllib.error.HTTPError("u", 401, "Unauthorized", {}, io.BytesIO(b'{"ok":false,"description":"Unauthorized"}'))
+        self.assertIn("TOKEN", ActiveResponse.explain(e))
+        e = urllib.error.HTTPError("u", 403, "Forbidden", {}, io.BytesIO(b'{"ok":false,"description":"Forbidden: bot can\'t initiate conversation with a user"}'))
+        self.assertIn("Start", ActiveResponse.explain(e))
+
+
 if __name__ == "__main__":
     unittest.main()
