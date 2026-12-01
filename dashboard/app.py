@@ -292,15 +292,23 @@ ensure_benchmark()
 #  Korporativ portal sensori (AI-Hybrid dvigateli, jonli manba)
 # ==========================================================================
 @st.cache_resource(show_spinner=False)
-def responder_service():
-    """Avtomatik javob: Telegram ogohlantirishi + IP bloklash (faqat jonli portal hodisalari uchun)."""
+def _responder_cached():
     return ActiveResponse(get_db(), _secret("TELEGRAM_BOT_TOKEN"), _secret("TELEGRAM_CHAT_ID"),
                           _secret("SOC_PUBLIC_URL"))
 
 
+def responder_service():
+    """Avtomatik javob: Telegram ogohlantirishi + IP bloklash (faqat jonli portal hodisalari uchun).
+    Secrets o'zgarsa (yangi token yoki chat_id), ilovani qayta ishga tushirmasdan darhol qo'llanadi."""
+    r = _responder_cached()
+    r.token, r.chat_id, r.soc_url = (_secret("TELEGRAM_BOT_TOKEN"), _secret("TELEGRAM_CHAT_ID"),
+                                     _secret("SOC_PUBLIC_URL"))
+    return r
+
+
 @st.cache_resource(show_spinner=False)
 def portal_service():
-    engine = HoneypotEngine(config.MODE_HYBRID, source="live", db=get_db(), responder=responder_service())
+    engine = HoneypotEngine(config.MODE_HYBRID, source="live", db=get_db(), responder=_responder_cached())
     return engine, WebPortal(engine)
 
 
@@ -332,6 +340,7 @@ def _portal_session():
 
 def portal_call(method, path, query=None, form=None):
     """Portal harakatini WebPortal orqali o'tkazadi: klassifikatsiya, MITRE va canary — bazaga."""
+    responder_service()                                   # Secrets'dagi eng so'nggi Telegram sozlamalari
     _, portal = portal_service()
     s = _portal_session()
     headers = {"user-agent": st.session_state.get("hp_ua", "Mozilla/5.0")}
