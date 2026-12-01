@@ -15,6 +15,7 @@ Telegram sozlamasi (Streamlit Secrets yoki muhit o'zgaruvchilari):
   TELEGRAM_BOT_TOKEN = "123456:ABC..."   (@BotFather beradi)
   TELEGRAM_CHAT_ID   = "123456789"       (xabar boradigan chat yoki guruh)
 """
+import html
 import json
 import threading
 import time
@@ -110,37 +111,98 @@ class ActiveResponse:
             if self._clock() - last < config.ALERT_DEDUP_SEC:
                 return                              # bir xil hujum uchun qayta-qayta xabar yubormaymiz
             self._recent[key] = self._clock()
-        self.notify(self.format_alert(event, canary, trap), ip, mitre)
+        text, summary = self.format_alert(event, canary, trap)
+        self.notify(text, ip, mitre, summary)
+
+    # ------------------------------------------------------------------ xabar matni
+    STAGES = {1: "Razvedka / parol tanlash", 2: "Ruxsatsiz kirish", 3: "Ichki resurslarni ko'zdan kechirish",
+              4: "Ma'lumot o'g'irlash (canary)"}
+    SEV_ICON = {"critical": "🔴", "high": "🟠", "medium": "🟡", "low": "🟢"}
+
+    def _stage(self, e):
+        mitre = e.get("mitre_id") or ""
+        if e.get("is_canary_triggered"):
+            return 4
+        if mitre.startswith("T1078"):
+            return 2
+        if mitre.startswith(("T1110", "T1190", "T1595")):
+            return 1
+        return 3
+
+    def _attacker(self, e):
+        """Sessiyadan hujumchi ma'lumotlari: oxirgi login/parol, urinishlar, qurilma."""
+        info = {"user": None, "pwd": None, "fails": 0, "ok": 0, "client": None}
+        sid = e.get("session_id")
+        try:
+            rows = self.db.fetch("SELECT username, password, success FROM credentials_captured WHERE session_id=? "
+                                 "ORDER BY id", (sid,)) if sid else []
+            if rows:
+                last = next((r for r in reversed(rows) if r["success"]), rows[-1])
+                info.update(user=last["username"], pwd=last["password"],
+                            fails=sum(1 for r in rows if not r["success"]), ok=sum(1 for r in rows if r["success"]))
+            ses = self.db.fetch("SELECT client_info FROM sessions WHERE session_id=?", (sid,)) if sid else []
+            if ses:
+                info["client"] = ses[0]["client_info"]
+        except Exception:
+            pass
+        return info
 
     def format_alert(self, e, canary=False, trap=False):
-        when = datetime.fromtimestamp(e.get("ts") or self._clock(), _TZ).strftime("%Y-%m-%d %H:%M:%S")
-        lines = [f"🚨 Honeypot ogohlantirishi: {e['severity'].upper()}",
-                 f"Hujum: {e.get('mitre_id') or '-'} — {e.get('mitre_name') or e.get('attack_type') or '-'}",
-                 f"IP: {e.get('src_ip')} — qora ro'yxatga qo'shildi",
-                 f"Vaqt: {when}",
-                 f"Harakat: {_short(e.get('payload'))}"]
+        """Telegram uchun HTML xabar va jurnal uchun bir qatorli qisqa mazmun."""
+        q = lambda v: html.escape(str(v), quote=False)   # noqa: E731
+        sev = (e.get("severity") or "").lower()
+        when = datetime.fromtimestamp(e.get("ts") or self._clock(), _TZ).strftime("%d.%m.%Y %H:%M:%S")
+        a = self._attacker(e)
+        stage = self._stage(e)
+        name = e.get("mitre_name") or e.get("attack_type") or "-"
+        lines = ["🚨 <b>XAKER HUJUMI ANIQLANDI</b>",
+                 "━━━━━━━━━━━━━━━━━━",
+                 f"{self.SEV_ICON.get(sev, '⚪')} <b>Xavf darajasi:</b> {q(sev.upper())}",
+                 f"🎯 <b>Hujum turi:</b> {q(name)}",
+                 f"🧬 <b>MITRE ATT&amp;CK:</b> <code>{q(e.get('mitre_id') or '-')}</code>",
+                 f"🔗 <b>Hujum bosqichi:</b> {stage}/4 — {q(self.STAGES[stage])}",
+                 "",
+                 "👤 <b>HUJUMCHI MA'LUMOTLARI</b>",
+                 f"🌐 <b>IP manzil:</b> <code>{q(e.get('src_ip') or '-')}</code>",
+                 f"🕒 <b>Vaqt:</b> {q(when)} (Toshkent)"]
+        if a["user"] is not None:
+            lines += [f"🔑 <b>Login:</b> <code>{q(a['user'])}</code>",
+                      f"🔐 <b>Parol:</b> <code>{q(a['pwd'] or '')}</code>",
+                      f"🔁 <b>Urinishlar:</b> {a['fails']} ta xato, {a['ok']} ta muvaffaqiyatli"]
+        if a["client"]:
+            lines.append(f"💻 <b>Qurilma:</b> {q(_short(a['client'], 70))}")
+        lines.append(f"📝 <b>Harakat:</b> <code>{q(_short(e.get('payload'), 90))}</code>")
+        lines += ["━━━━━━━━━━━━━━━━━━", "⛔ IP qora ro'yxatga qo'shildi (haqiqiy serverlar uchun)"]
         if trap:
-            lines.append(f"Canary fayl yuklab olindi! Tuzoq ham IP ni {config.BLOCK_TRAP_TTL_MIN} daqiqaga yopdi.")
+            lines.append(f"🔒 Canary fayl yuklab olinmoqchi edi — fayl berilmadi, tuzoq IP ni "
+                         f"{config.BLOCK_TRAP_TTL_MIN} daqiqaga yopdi (403)")
         elif canary:
-            lines.append("Canary fayl ochildi — hujumchi kuzatilmoqda.")
-        lines.append(f"SOC: {self.soc_url}" if self.soc_url else "Batafsil: SOC monitorida.")
-        return "\n".join(lines)
+            lines.append("👁 Canary fayl ochildi — hujumchi kuzatilmoqda")
+        if self.soc_url:
+            lines.append(f"📊 <a href=\"{q(self.soc_url)}\">SOC monitorini ochish</a>")
+        summary = f"{sev.upper()} · {e.get('mitre_id') or '-'} · {name} · {e.get('src_ip')}"
+        if a["user"] is not None:
+            summary += f" · {a['user']}:{a['pwd']}"
+        return "\n".join(lines), summary
 
     # ------------------------------------------------------------------ Telegram
-    def notify(self, text, ip="", mitre=""):
+    def notify(self, text, ip="", mitre="", summary=None):
+        summary = summary or text.split("\n")[0]
         if not self.telegram_on:
-            self._record("telegram", "o'chirilgan", ip, mitre, text)
+            self._record("telegram", "o'chirilgan", ip, mitre, summary)
             return
-        threading.Thread(target=self._deliver, args=(text, ip, mitre), daemon=True).start()
+        threading.Thread(target=self._deliver, args=(text, ip, mitre, summary), daemon=True).start()
 
     def send_test(self):
-        text = "✅ Honeypot: test xabari. Telegram ogohlantirishi ishlayapti."
+        text = ("✅ <b>Alvora SOC: test xabari</b>\n"
+                "Telegram ogohlantirishi ishlayapti. Hujum bo'lsa, shu yerga batafsil xabar keladi.")
         if not self.telegram_on:
-            self._record("telegram", "o'chirilgan", "", "", text)
+            self._record("telegram", "o'chirilgan", "", "", "Test xabari")
             return False
-        return self._deliver(text, "", "")
+        return self._deliver(text, "", "", "Test xabari")
 
-    def _deliver(self, text, ip, mitre):
+    def _deliver(self, text, ip, mitre, summary=None):
+        summary = summary or text.split("\n")[0]
         try:
             ok = self._send(self.token, self.chat_id, text)
             self.last_error = "" if ok else "Telegram javobi: ok=false"
@@ -148,7 +210,7 @@ class ActiveResponse:
             ok = False
             self.last_error = self.explain(exc)
         self._record("telegram", "yuborildi" if ok else "xato", ip, mitre,
-                     text if ok else f"[{self.last_error}]\n{text}")
+                     summary if ok else f"[{self.last_error}] {summary}")
         return ok
 
     @staticmethod
@@ -183,7 +245,7 @@ class ActiveResponse:
 
     @staticmethod
     def _telegram_send(token, chat_id, text):
-        data = urllib.parse.urlencode({"chat_id": chat_id, "text": text,
+        data = urllib.parse.urlencode({"chat_id": chat_id, "text": text, "parse_mode": "HTML",
                                        "disable_web_page_preview": "true"}).encode()
         req = urllib.request.Request(f"https://api.telegram.org/bot{token}/sendMessage", data=data)
         with urllib.request.urlopen(req, timeout=config.TELEGRAM_TIMEOUT_SEC) as r:

@@ -164,7 +164,7 @@ class TestActiveResponse(_TempDB):
         from core.web_honeypot import WebPortal
         sent = []
         resp = ActiveResponse(get_db(), "tok", "42", sender=lambda tok, chat, text: sent.append(text) or True)
-        resp.notify = lambda text, ip="", mitre="": resp._deliver(text, ip, mitre)   # oqimsiz, testda sinxron
+        resp.notify = lambda text, ip="", mitre="", summary=None: resp._deliver(text, ip, mitre, summary)  # sinxron
         engine = HoneypotEngine(config.MODE_HYBRID, "live", use_llm=False, responder=resp)
         return engine, WebPortal(engine), resp, sent
 
@@ -176,6 +176,9 @@ class TestActiveResponse(_TempDB):
         ips = [r["ip"] for r in resp.blocklist()]
         self.assertIn("203.0.113.7", ips)
         self.assertEqual(sum("T1110" in t for t in sent), 1)            # takroriy xabar yuborilmadi
+        msg = next(t for t in sent if "T1110" in t)
+        for part in ("XAKER HUJUMI", "203.0.113.7", "<code>admin</code>", "<code>wrong</code>", "IP manzil"):
+            self.assertIn(part, msg)
         self.assertFalse(resp.is_trap_blocked("203.0.113.7"))           # tuzoq kuzatishda davom etadi
 
     def test_canary_closes_trap_for_ip(self):
@@ -188,7 +191,7 @@ class TestActiveResponse(_TempDB):
         self.assertTrue(resp.is_trap_blocked("203.0.113.8"))
         code, _, body, _ = portal.handle(s, "GET", "/portal", {}, {}, "", {})
         self.assertEqual(code, 403)
-        self.assertTrue(any("yuklab olindi" in t for t in sent))
+        self.assertTrue(any("(403)" in t for t in sent))
         resp.unblock("203.0.113.8")
         self.assertFalse(resp.is_trap_blocked("203.0.113.8"))
 

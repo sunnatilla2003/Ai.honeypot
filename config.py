@@ -398,6 +398,7 @@ TRANSLATIONS = {
         "ar_c_trap": "Tuzoqda yopiq", "ar_c_status": "Holat", "ar_c_text": "Xabar",
         "ar_st_sent": "yuborildi", "ar_st_err": "xato", "ar_st_off": "Telegram o'chiq",
         "blocked_title": "403 — Kirish taqiqlandi",
+        "download_denied": "faylni yuklab olish uchun ruxsat yo'q.",
         "blocked_text": "Sizning IP manzilingiz xavfsizlik siyosati bo'yicha bloklandi. Universitet axborot xavfsizligi "
                         "bo'limiga murojaat qiling.",
         "kc_none": "Hozircha faol hujum qayd etilmagan. Sensorlar kuzatuv rejimida.",
@@ -617,6 +618,7 @@ TRANSLATIONS = {
         "ar_c_trap": "Closed in trap", "ar_c_status": "Status", "ar_c_text": "Message",
         "ar_st_sent": "sent", "ar_st_err": "error", "ar_st_off": "Telegram off",
         "blocked_title": "403 — Access denied",
+        "download_denied": "you are not allowed to download this file.",
         "blocked_text": "Your IP address has been blocked by the security policy. Please contact the university "
                         "information security office.",
         "kc_none": "No active attack recorded yet. Sensors are in monitoring mode.",

@@ -499,6 +499,13 @@ main_tabs = [st.container(), st.container()]          # SOC bo'limida portal chi
 # ==========================================================================
 #  1-BO'LIM. Alvora Universiteti — moliya portali
 # ==========================================================================
+def _deny_download():
+    """Tuzoqdan hech qanday fayl chiqib ketmaydi: canary'da IP yopiladi va 403 ko'rsatiladi."""
+    if responder_service().is_trap_blocked(_client_identity()[0]):
+        st.rerun()
+    st.error(f"**{T('blocked_title')}** — {T('download_denied')}")
+
+
 if not SOC_VIEW:
     with main_tabs[0]:
         if responder_service().is_trap_blocked(_client_identity()[0]):
@@ -597,9 +604,9 @@ if not SOC_VIEW:
                     c1.markdown(f"📄 `{name}`")
                     c2.write(f"{len(content) * 911:,} B")
                     c3.write("2026-11-20 02:30")
-                    c4.download_button(T("download"), content.encode("utf-8", "replace"), file_name=name,
-                                       key=f"dl_{name}", width="stretch", on_click=portal_call,
-                                       args=("GET", "/backup/download", {"file": name}))
+                    if c4.button(T("download"), key=f"dl_{name}", width="stretch"):
+                        portal_call("GET", "/backup/download", {"file": name})
+                        _deny_download()
             elif chosen == "/clients":
                 st.caption(T("clients_intro"))
                 df = pd.DataFrame(vip_clients_rows())
@@ -612,9 +619,9 @@ if not SOC_VIEW:
                 cols = ["student_id", "full_name", "faculty", "course", "contract_no", "contract_uzs", "paid_uzs",
                         "payment_card", "bank", "due_date"]
                 st.dataframe(df[cols].set_axis(heads, axis=1), width="stretch", hide_index=True)
-                st.download_button(T("export_csv"), config.CANARY_FILES[VIP_FILE]["content"].encode("utf-8"),
-                                   file_name=VIP_FILE, mime="text/csv", type="primary", key="dl_vip",
-                                   on_click=portal_call, args=("GET", "/clients/export"))
+                if st.button(T("export_csv"), type="primary", key="dl_vip"):
+                    portal_call("GET", "/clients/export")
+                    _deny_download()
             else:
                 st.caption(T("notes_intro"))
                 st.markdown(f"📝 **{IT_NOTES_FILE}** — {T('notes_item')}")
@@ -622,9 +629,9 @@ if not SOC_VIEW:
                 if n1.button(T("notes_open"), key="open_notes", width="stretch"):
                     portal_call("GET", "/it-notes")
                     st.session_state["notes_open"] = True
-                n2.download_button(T("notes_download"), config.CANARY_FILES[IT_NOTES_FILE]["content"].encode("utf-8"),
-                                   file_name=IT_NOTES_FILE, mime="text/plain", key="dl_notes", width="stretch",
-                                   on_click=portal_call, args=("GET", "/it-notes", {"download": "1"}))
+                if n2.button(T("notes_download"), key="dl_notes", width="stretch"):
+                    portal_call("GET", "/it-notes", {"download": "1"})
+                    _deny_download()
                 if st.session_state.get("notes_open"):
                     st.code(config.CANARY_FILES[IT_NOTES_FILE]["content"], language="text", wrap_lines=True)
 
@@ -841,8 +848,7 @@ with main_tabs[1]:
                 st.dataframe(pd.DataFrame([{T("col_time"): _fmt_time(n["ts"]),
                                             T("ar_c_status"): st_map.get(n["status"], n["status"]),
                                             "MITRE": n["mitre_id"] or "",
-                                            T("ar_c_text"): (n["text"] or "").split("\n")[0 if n["status"] == "xato" else 1]
-                                            if "\n" in (n["text"] or "") else n["text"]} for n in notes]),
+                                            T("ar_c_text"): (n["text"] or "").split("\n")[0]} for n in notes]),
                              width="stretch", hide_index=True, height=min(300, 38 + 35 * len(notes)))
 
     active_response_panel()
