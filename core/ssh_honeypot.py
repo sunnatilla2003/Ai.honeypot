@@ -56,6 +56,9 @@ class _HoneySSHServer(asyncssh.SSHServer):
         return False
 
     def validate_password(self, username, password):
+        resp = self.engine.responder
+        if resp is not None and resp.is_trap_blocked(self.session.src_ip):   # canary'dan keyin eshik yopiq
+            return False
         return self.engine.authenticate(self.session, username, password)
 
 

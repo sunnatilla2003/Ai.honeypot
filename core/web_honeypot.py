@@ -111,6 +111,12 @@ class WebPortal:
         """query/form: {kalit: qiymat}. Qaytaradi: (status, content_type, body, extra_headers)."""
         t0 = t0 or time.perf_counter()
         raw_url = path + (("?" + urllib.parse.urlencode(query)) if query else "")
+        resp = self.engine.responder
+        if resp is not None and resp.is_trap_blocked(s.src_ip):       # canary'dan keyin eshik yopiq
+            self.engine._log(s, "blocked", f"{method} {raw_url}"[:500], None, "403 blocked")
+            return 403, "text/html", _page("Access denied", (
+                "<div class='card'><h2>403 — Access denied</h2><p>Your IP address has been blocked by the "
+                "security policy.</p></div>")), {}
         values = list(query.values()) + list(form.values()) + ([raw_body] if raw_body and not form else [])
         dets = self.engine.analyze_web(s, method, path, raw_url, values, headers, t0=t0)
         kinds = {d.attack_type for d in dets}

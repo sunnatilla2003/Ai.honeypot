@@ -1,0 +1,160 @@
+"""
+core/response.py — avtomatik javob moduli: Telegram ogohlantirishi va IP bloklash.
+
+Faqat jonli (live) rejimda ishlaydi; benchmark natijalariga ta'sir qilmaydi.
+
+  * HIGH yoki CRITICAL hodisa  -> IP qora ro'yxatga qo'shiladi (haqiqiy serverlar uchun firewall qoidasi)
+                                 va xavfsizlik xodimining Telegramiga qisqa xabar yuboriladi.
+  * Canary faylini yuklab olish -> hujumchi tuzoq portalning o'zida ham vaqtincha bloklanadi.
+
+Honeypot tamoyili: tuzoq hujumchini oxirigacha kuzatadi, shuning uchun parol tanlash yoki kirishda
+tuzoq yopilmaydi — IP faqat haqiqiy tizimlar uchun bloklanadi. Hujumchi ma'lumot o'g'irlashga
+urinsa (canary faylini yuklab olsa, 4-bosqich), tuzoq ham unga eshikni yopadi.
+
+Telegram sozlamasi (Streamlit Secrets yoki muhit o'zgaruvchilari):
+  TELEGRAM_BOT_TOKEN = "123456:ABC..."   (@BotFather beradi)
+  TELEGRAM_CHAT_ID   = "123456789"       (xabar boradigan chat yoki guruh)
+"""
+import json
+import threading
+import time
+import urllib.parse
+import urllib.request
+from datetime import datetime, timezone
+
+import config
+
+try:
+    from zoneinfo import ZoneInfo
+    _TZ = ZoneInfo("Asia/Tashkent")
+except Exception:                                   # zoneinfo bo'lmasa — UTC
+    _TZ = timezone.utc
+
+ALERT_LEVELS = ("high", "critical")
+
+
+def _short(text, n=120):
+    text = " ".join(str(text or "").split())
+    return text if len(text) <= n else text[: n - 1] + "…"
+
+
+class ActiveResponse:
+    def __init__(self, db, token="", chat_id="", soc_url="", sender=None, clock=time.time):
+        self.db = db
+        self.token = (token or "").strip()
+        self.chat_id = str(chat_id or "").strip()
+        self.soc_url = (soc_url or "").strip()
+        self._send = sender or self._telegram_send
+        self._clock = clock
+        self._recent = {}                      # (ip, mitre) -> oxirgi xabar vaqti
+        self._lock = threading.Lock()
+
+    # ------------------------------------------------------------------ holat
+    @property
+    def telegram_on(self):
+        return bool(self.token and self.chat_id)
+
+    def is_trap_blocked(self, ip):
+        rows = self.db.fetch("SELECT trap_until FROM blocked_ips WHERE ip=?", (ip,))
+        return bool(rows) and (rows[0]["trap_until"] or 0) > self._clock()
+
+    def blocklist(self):
+        return self.db.fetch("SELECT * FROM blocked_ips ORDER BY last_ts DESC")
+
+    def notifications(self, limit=50):
+        return self.db.fetch("SELECT * FROM notifications ORDER BY id DESC LIMIT ?", (limit,))
+
+    def firewall_rules(self):
+        """Haqiqiy serverlarga qo'yiladigan qoidalar (iptables va nginx)."""
+        rows = self.blocklist()
+        stamp = datetime.now(_TZ).strftime("%Y-%m-%d %H:%M")
+        out = [f"# Honeypot qora ro'yxati — {stamp} — {len(rows)} ta IP", "", "# iptables (Linux server):"]
+        out += [f"iptables -A INPUT -s {r['ip']} -j DROP    # {r['mitre_id'] or ''} {r['reason'] or ''}"
+                for r in rows]
+        out += ["", "# nginx (veb-server):"] + [f"deny {r['ip']};" for r in rows]
+        return "\n".join(out) + "\n"
+
+    # ------------------------------------------------------------------ boshqaruv
+    def unblock(self, ip):
+        self.db.execute("DELETE FROM blocked_ips WHERE ip=?", (ip,))
+
+    def block(self, ip, reason, mitre_id, severity, trap=False):
+        now = self._clock()
+        trap_until = now + config.BLOCK_TRAP_TTL_MIN * 60 if trap else 0
+        if self.db.fetch("SELECT 1 FROM blocked_ips WHERE ip=?", (ip,)):
+            self.db.execute("UPDATE blocked_ips SET last_ts=?, reason=?, mitre_id=?, severity=?, hits=hits+1, "
+                            "trap_until=MAX(trap_until, ?) WHERE ip=?",
+                            (now, reason, mitre_id, severity, trap_until, ip))
+        else:
+            self.db.execute("INSERT INTO blocked_ips(ip, first_ts, last_ts, reason, mitre_id, severity, hits, "
+                            "trap_until) VALUES (?,?,?,?,?,?,1,?)",
+                            (ip, now, now, reason, mitre_id, severity, trap_until))
+
+    # ------------------------------------------------------------------ hodisa
+    def handle(self, event, det=None):
+        """HoneypotEngine._log har bir yozuvdan keyin chaqiradi."""
+        if event.get("source") != "live" or event.get("severity") not in ALERT_LEVELS:
+            return
+        ip = event.get("src_ip") or "?"
+        mitre = event.get("mitre_id") or ""
+        reason = event.get("mitre_name") or event.get("attack_type") or ""
+        canary = bool(event.get("is_canary_triggered"))
+        action = (getattr(det, "extra", None) or {}).get("action") if det is not None else None
+        trap = canary and action != "read"            # o'qish — kuzatamiz; yuklab olish — eshikni yopamiz
+        self.block(ip, reason, mitre, event["severity"], trap=trap)
+        key = (ip, mitre)
+        with self._lock:
+            last = self._recent.get(key, 0)
+            if self._clock() - last < config.ALERT_DEDUP_SEC:
+                return                              # bir xil hujum uchun qayta-qayta xabar yubormaymiz
+            self._recent[key] = self._clock()
+        self.notify(self.format_alert(event, canary, trap), ip, mitre)
+
+    def format_alert(self, e, canary=False, trap=False):
+        when = datetime.fromtimestamp(e.get("ts") or self._clock(), _TZ).strftime("%Y-%m-%d %H:%M:%S")
+        lines = [f"🚨 Honeypot ogohlantirishi: {e['severity'].upper()}",
+                 f"Hujum: {e.get('mitre_id') or '-'} — {e.get('mitre_name') or e.get('attack_type') or '-'}",
+                 f"IP: {e.get('src_ip')} — qora ro'yxatga qo'shildi",
+                 f"Vaqt: {when}",
+                 f"Harakat: {_short(e.get('payload'))}"]
+        if trap:
+            lines.append(f"Canary fayl yuklab olindi! Tuzoq ham IP ni {config.BLOCK_TRAP_TTL_MIN} daqiqaga yopdi.")
+        elif canary:
+            lines.append("Canary fayl ochildi — hujumchi kuzatilmoqda.")
+        lines.append(f"SOC: {self.soc_url}" if self.soc_url else "Batafsil: SOC monitorida.")
+        return "\n".join(lines)
+
+    # ------------------------------------------------------------------ Telegram
+    def notify(self, text, ip="", mitre=""):
+        if not self.telegram_on:
+            self._record("telegram", "o'chirilgan", ip, mitre, text)
+            return
+        threading.Thread(target=self._deliver, args=(text, ip, mitre), daemon=True).start()
+
+    def send_test(self):
+        text = "✅ Honeypot: test xabari. Telegram ogohlantirishi ishlayapti."
+        if not self.telegram_on:
+            self._record("telegram", "o'chirilgan", "", "", text)
+            return False
+        return self._deliver(text, "", "")
+
+    def _deliver(self, text, ip, mitre):
+        try:
+            ok = self._send(self.token, self.chat_id, text)
+            self._record("telegram", "yuborildi" if ok else "xato", ip, mitre, text)
+            return ok
+        except Exception as exc:                    # tarmoq yo'q — tizim ishlashda davom etadi
+            self._record("telegram", "xato", ip, mitre, f"{text}\n[{type(exc).__name__}]")
+            return False
+
+    @staticmethod
+    def _telegram_send(token, chat_id, text):
+        data = urllib.parse.urlencode({"chat_id": chat_id, "text": text,
+                                       "disable_web_page_preview": "true"}).encode()
+        req = urllib.request.Request(f"https://api.telegram.org/bot{token}/sendMessage", data=data)
+        with urllib.request.urlopen(req, timeout=config.TELEGRAM_TIMEOUT_SEC) as r:
+            return bool(json.loads(r.read().decode("utf-8", "replace")).get("ok"))
+
+    def _record(self, channel, status, ip, mitre, text):
+        self.db.execute("INSERT INTO notifications(ts, channel, status, ip, mitre_id, text) VALUES (?,?,?,?,?,?)",
+                        (self._clock(), channel, status, ip, mitre, text))

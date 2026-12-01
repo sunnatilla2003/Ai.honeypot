@@ -33,6 +33,7 @@ async def serve_honeypots():
 
     from core.database import get_db
     from core.engine import HoneypotEngine
+    from core.response import ActiveResponse
     from core.ssh_honeypot import start_ssh_server
     from core.web_honeypot import create_app
 
@@ -47,9 +48,11 @@ async def serve_honeypots():
             pass
 
     db = get_db()
+    responder = ActiveResponse(db, config.TELEGRAM_BOT_TOKEN, config.TELEGRAM_CHAT_ID, config.SOC_PUBLIC_URL)
     web_servers, ssh_servers = [], []
     for mode in config.MODES:
-        engine = HoneypotEngine(mode, source="live", db=db)
+        engine = HoneypotEngine(mode, source="live", db=db,
+                                responder=responder if mode == config.MODE_HYBRID else None)
         ports = config.ports_for(mode)
         ssh_servers.append(await start_ssh_server(engine))
         web_servers.append(QuietServer(uvicorn.Config(
@@ -59,6 +62,8 @@ async def serve_honeypots():
         print(f"  [{mode:11}] SSH -> {config.BIND_HOST}:{ports['ssh']}   "
               f"WEB -> http://{config.BIND_HOST}:{ports['web']}"
               + (f"   ({llm})" if mode == config.MODE_HYBRID else ""))
+    print(f"  Avtomatik javob: IP bloklash yoqilgan, Telegram — "
+          f"{'ulangan' if responder.telegram_on else 'o‘chirilgan (TELEGRAM_BOT_TOKEN/CHAT_ID yo‘q)'}")
     print("\n  Sinab ko'rish:  ssh -p 2222 admin@127.0.0.1   (parol: admin123)")
     print("  To'xtatish: Ctrl+C\n")
     try:

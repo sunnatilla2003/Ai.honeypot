@@ -58,7 +58,7 @@ class HoneypotSession:
 
 
 class HoneypotEngine:
-    def __init__(self, mode, source="live", db=None, clock=None, llm=None, use_llm=True):
+    def __init__(self, mode, source="live", db=None, clock=None, llm=None, use_llm=True, responder=None):
         self.mode = mode
         self.source = source
         self.db = db or get_db()
@@ -68,6 +68,7 @@ class HoneypotEngine:
         self.llm = llm if llm is not None else (LLMResponder() if self.use_llm else None)
         self._failures = defaultdict(deque)       # (protocol, ip, login) -> xato vaqtlari
         self._lock = threading.Lock()
+        self.responder = responder                # avtomatik javob (Telegram + IP bloklash), faqat jonli
 
     @property
     def is_hybrid(self):
@@ -93,7 +94,7 @@ class HoneypotEngine:
     def _log(self, s, event_type, payload, det=None, preview="", t0=None):
         ts = self.clock.now()
         elapsed = (time.perf_counter() - t0) * 1000 if t0 else 0.0
-        self.db.log_event({
+        event = {
             "ts": ts, "session_id": s.session_id, "honeypot_mode": self.mode, "source": self.source,
             "protocol": s.protocol, "src_ip": s.src_ip, "event_type": event_type, "payload": payload,
             "response_preview": preview, "attack_type": det.attack_type if det else None,
@@ -101,7 +102,13 @@ class HoneypotEngine:
             "tactic": det.tactic if det else None, "severity": det.severity if det else "info",
             "is_canary_triggered": det.is_canary if det else False,
             "response_time_ms": round(elapsed, 4),
-        })
+        }
+        self.db.log_event(event)
+        if self.responder is not None and det is not None:
+            try:
+                self.responder.handle(event, det)
+            except Exception:                       # javob moduli xatosi honeypot ishini to'xtatmasin
+                pass
         if det:
             if config.SEVERITY_ORDER[det.severity] > config.SEVERITY_ORDER[s.max_severity]:
                 s.max_severity = det.severity

@@ -6,6 +6,8 @@ Jadvallar / Tables:
   sessions              — har bir ulanish: davomiylik, buyruqlar soni, honeypot rejimi
   credentials_captured  — ushlangan login/parollar
   sim_runs              — simulyator yozgan "haqiqiy javob" (ground truth) — baholash uchun
+  blocked_ips           — avtomatik javob: qora ro'yxatdagi IP manzillar
+  notifications         — avtomatik javob: Telegram xabarlari jurnali
 """
 import os
 import sqlite3
@@ -80,6 +82,25 @@ CREATE TABLE IF NOT EXISTS sim_runs (
     attacker_detected_honeypot INTEGER,
     abort_reason        TEXT
 );
+CREATE TABLE IF NOT EXISTS blocked_ips (
+    ip          TEXT PRIMARY KEY,
+    first_ts    REAL,
+    last_ts     REAL,
+    reason      TEXT,
+    mitre_id    TEXT,
+    severity    TEXT,
+    hits        INTEGER DEFAULT 1,
+    trap_until  REAL DEFAULT 0             -- canary'dan keyin tuzoqning o'zida ham yopiq vaqt
+);
+CREATE TABLE IF NOT EXISTS notifications (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts        REAL,
+    channel   TEXT,                        -- telegram
+    status    TEXT,                        -- yuborildi | xato | o'chirilgan
+    ip        TEXT,
+    mitre_id  TEXT,
+    text      TEXT
+);
 CREATE INDEX IF NOT EXISTS idx_logs_mode_ts ON attack_logs(honeypot_mode, source, ts);
 CREATE INDEX IF NOT EXISTS idx_logs_session ON attack_logs(session_id);
 CREATE INDEX IF NOT EXISTS idx_runs_batch ON sim_runs(batch_id);
@@ -118,7 +139,8 @@ class Database:
 
     def reset(self):
         with self._lock:
-            for table in ("attack_logs", "sessions", "credentials_captured", "sim_runs"):
+            for table in ("attack_logs", "sessions", "credentials_captured", "sim_runs", "blocked_ips",
+                          "notifications"):
                 self._conn.execute(f"DELETE FROM {table}")
             self._conn.commit()
             self._conn.execute("VACUUM")

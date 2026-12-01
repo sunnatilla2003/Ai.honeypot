@@ -30,6 +30,7 @@ from analytics import evaluator  # noqa: E402
 from analytics.mitre_mapper import TECHNIQUES  # noqa: E402
 from core.database import get_db  # noqa: E402
 from core.engine import HoneypotEngine  # noqa: E402
+from core.response import ActiveResponse  # noqa: E402
 from core.web_honeypot import IT_NOTES_FILE, VIP_FILE, WebPortal, sql_error_text, vip_clients_rows  # noqa: E402
 from simulator import attack_generator as sim  # noqa: E402
 
@@ -50,6 +51,17 @@ def _soc_key():
 
 
 SOC_ACCESS_KEY = _soc_key()
+
+
+def _secret(name):
+    """Streamlit Secrets -> muhit o'zgaruvchisi -> config.py (Telegram sozlamalari uchun)."""
+    try:
+        val = st.secrets.get(name)
+        if val:
+            return str(val).strip()
+    except Exception:
+        pass
+    return str(os.environ.get(name) or getattr(config, name, "") or "").strip()
 SOC_MAX_TRIES, SOC_LOCK_SEC = 5, 60
 WANT_SOC = st.query_params.get("view") == "soc"
 SOC_VIEW = bool(WANT_SOC and st.session_state.get("soc_auth"))
@@ -189,6 +201,10 @@ hr{border-color:var(--line)!important}
 .soc-gate .ic{font-size:3rem;filter:drop-shadow(0 0 18px rgba(56,189,248,.6))}
 .soc-gate .t{font-size:1.6rem;font-weight:800;color:#fff;margin-top:8px}
 .soc-gate .s{color:var(--mut);font-size:.92rem;margin-top:6px}
+.blocked{max-width:640px;margin:60px auto;text-align:center;background:var(--glass);border:1px solid rgba(239,68,68,.55);
+ border-radius:18px;padding:36px 30px;box-shadow:0 0 40px rgba(239,68,68,.18)}
+.blocked .ic{font-size:3rem}.blocked .t{font-size:1.6rem;font-weight:800;color:#f87171;margin-top:8px}
+.blocked .s{color:var(--mut);margin-top:8px}
 @keyframes glow{0%,100%{box-shadow:0 0 0 rgba(239,68,68,0)}50%{box-shadow:0 0 26px rgba(239,68,68,.6)}}
 @keyframes blink{to{visibility:hidden}}
 </style>""", unsafe_allow_html=True)
@@ -267,8 +283,15 @@ ensure_benchmark()
 #  Korporativ portal sensori (AI-Hybrid dvigateli, jonli manba)
 # ==========================================================================
 @st.cache_resource(show_spinner=False)
+def responder_service():
+    """Avtomatik javob: Telegram ogohlantirishi + IP bloklash (faqat jonli portal hodisalari uchun)."""
+    return ActiveResponse(get_db(), _secret("TELEGRAM_BOT_TOKEN"), _secret("TELEGRAM_CHAT_ID"),
+                          _secret("SOC_PUBLIC_URL"))
+
+
+@st.cache_resource(show_spinner=False)
 def portal_service():
-    engine = HoneypotEngine(config.MODE_HYBRID, source="live", db=get_db())
+    engine = HoneypotEngine(config.MODE_HYBRID, source="live", db=get_db(), responder=responder_service())
     return engine, WebPortal(engine)
 
 
@@ -460,6 +483,11 @@ main_tabs = [st.container(), st.container()]          # SOC bo'limida portal chi
 # ==========================================================================
 if not SOC_VIEW:
     with main_tabs[0]:
+        if responder_service().is_trap_blocked(_client_identity()[0]):
+            portal_call("GET", "/portal")                    # urinish jurnalga yoziladi (403)
+            st.markdown(f"<div class='blocked'><div class='ic'>⛔</div><div class='t'>{T('blocked_title')}</div>"
+                        f"<div class='s'>{T('blocked_text')}</div></div>", unsafe_allow_html=True)
+            st.stop()
         st.markdown(f"<div class='nx-head'><div class='b'>🎓 {T('portal_brand')}</div>"
                     f"<div class='t'>{T('portal_tagline')}</div><div class='n'>{T('portal_nav')}</div></div>",
                     unsafe_allow_html=True)
@@ -740,6 +768,62 @@ with main_tabs[1]:
                      hide_index=True, height=min(440, 38 + 35 * len(feed)))
 
     live_soc()
+
+    @st.fragment(run_every=5)
+    def active_response_panel():
+        resp = responder_service()
+        st.markdown(f"<div class='sec'><span class='neon'>◉</span> 🛡️ {html.escape(T('ar_title'))}</div>",
+                    unsafe_allow_html=True)
+        st.caption(T("ar_caption"))
+        rows = resp.blocklist()
+        notes = resp.notifications(50)
+        now = time.time()
+        trap_n = sum(1 for r in rows if (r["trap_until"] or 0) > now)
+        sent_n = sum(1 for n in notes if n["status"] == "yuborildi")
+        k = st.columns(4)
+        k[0].markdown(f"<div class='kpi crit'><div class='l'>{T('ar_blocked')}</div><div class='v'>{len(rows)}</div>"
+                      f"<div class='s'>iptables · nginx</div></div>", unsafe_allow_html=True)
+        k[1].markdown(f"<div class='kpi crit'><div class='l'>{T('ar_trap')}</div><div class='v'>{trap_n}</div>"
+                      f"<div class='s'>canary → {config.BLOCK_TRAP_TTL_MIN} min</div></div>", unsafe_allow_html=True)
+        kpi_card(k[2], T("ar_sent"), f"{sent_n}", "Telegram")
+        k[3].markdown(f"<div class='kpi neon'><div class='l'>{T('ar_tg')}</div><div class='v' style='font-size:1.3rem'>"
+                      f"{T('ar_tg_on') if resp.telegram_on else T('ar_tg_off')}</div><div class='s'>"
+                      f"{'' if resp.telegram_on else T('ar_tg_off_sub')}</div></div>", unsafe_allow_html=True)
+        st.write("")
+        left, right = st.columns([3, 2], gap="large")
+        with left:
+            st.markdown(f"**{T('ar_list')}**")
+            if not rows:
+                st.info(T("ar_none"))
+            else:
+                df = pd.DataFrame([{T("ar_c_ip"): r["ip"], "MITRE": r["mitre_id"], T("ar_c_reason"): r["reason"],
+                                    T("col_severity"): (r["severity"] or "").upper(), T("ar_c_hits"): r["hits"],
+                                    T("ar_c_last"): _fmt_time(r["last_ts"]),
+                                    T("ar_c_trap"): "⛔" if (r["trap_until"] or 0) > now else "—"} for r in rows])
+                st.dataframe(df, width="stretch", hide_index=True, height=min(300, 38 + 35 * len(df)))
+            b1, b2, b3 = st.columns([2, 2, 2])
+            b1.download_button(T("ar_rules"), resp.firewall_rules().encode("utf-8"), "blocklist_firewall.txt",
+                               "text/plain", width="stretch", key="ar_rules_dl")
+            if rows:
+                ip_sel = b2.selectbox(T("ar_c_ip"), [r["ip"] for r in rows], label_visibility="collapsed",
+                                      key="ar_ip_sel")
+                if b3.button(T("ar_unblock"), width="stretch", key="ar_unblock_btn"):
+                    resp.unblock(ip_sel)
+                    st.rerun(scope="fragment")
+        with right:
+            st.markdown(f"**{T('ar_log')}**")
+            if st.button("📨 " + T("ar_test"), key="ar_test_btn"):
+                st.success(T("ar_test_ok")) if resp.send_test() else st.warning(T("ar_test_fail"))
+            if notes:
+                st_map = {"yuborildi": T("ar_st_sent"), "xato": T("ar_st_err"), "o'chirilgan": T("ar_st_off")}
+                st.dataframe(pd.DataFrame([{T("col_time"): _fmt_time(n["ts"]),
+                                            T("ar_c_status"): st_map.get(n["status"], n["status"]),
+                                            "MITRE": n["mitre_id"] or "",
+                                            T("ar_c_text"): (n["text"] or "").split("\n")[1:2][0]
+                                            if "\n" in (n["text"] or "") else n["text"]} for n in notes]),
+                             width="stretch", hide_index=True, height=min(300, 38 + 35 * len(notes)))
+
+    active_response_panel()
 
     st.divider()
     st.subheader("📊 " + T("soc_analytics"))

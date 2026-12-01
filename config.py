@@ -164,6 +164,16 @@ OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "")
 
 # Yashirin SOC bo'limining maxfiy kaliti (Streamlit Cloud: Settings -> Secrets da SOC_ACCESS_KEY = "..." bilan almashtiring)
 SOC_ACCESS_KEY = os.environ.get("SOC_ACCESS_KEY", "alvora-soc-2026")
+
+# --------------------------------------------------------------------------
+# Avtomatik javob / Active response: Telegram ogohlantirishi va IP bloklash (faqat jonli rejim)
+# --------------------------------------------------------------------------
+TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
+TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "")
+SOC_PUBLIC_URL = os.environ.get("SOC_PUBLIC_URL", "")
+TELEGRAM_TIMEOUT_SEC = 6
+ALERT_DEDUP_SEC = 600            # bitta IP + MITRE texnikasi uchun 10 daqiqada bitta xabar
+BLOCK_TRAP_TTL_MIN = 10          # canary yuklab olingach tuzoq portal IP ni shuncha daqiqa yopadi
 LLM_BASE_URL = os.environ.get("LLM_BASE_URL", "https://api.openai.com/v1")
 LLM_MODEL = os.environ.get("LLM_MODEL", "gpt-4o-mini")
 LLM_TIMEOUT_SEC = 8
@@ -366,6 +376,30 @@ TRANSLATIONS = {
         "kc_waiting": "kuzatilmoqda",
         "kc_session": "Kuzatilayotgan manba",
         "kc_events": "ta hodisa",
+        "ar_title": "Avtomatik javob: Telegram ogohlantirishi va IP bloklash",
+        "ar_caption": "HIGH yoki CRITICAL hujumda IP qora ro'yxatga qo'shiladi va xodimga Telegram xabari yuboriladi. "
+                      "Tuzoq hujumchini oxirigacha kuzatadi; canary fayli yuklab olingach, tuzoq ham IP ni vaqtincha yopadi.",
+        "ar_blocked": "Bloklangan IP",
+        "ar_trap": "Tuzoqda yopiq",
+        "ar_sent": "Telegram xabarlari",
+        "ar_tg": "Telegram holati",
+        "ar_tg_on": "Ulangan",
+        "ar_tg_off": "Ulanmagan",
+        "ar_tg_off_sub": "Secrets: TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID",
+        "ar_list": "Qora ro'yxat (haqiqiy serverlar uchun)",
+        "ar_none": "Hozircha bloklangan IP yo'q.",
+        "ar_rules": "Firewall qoidalari (.txt)",
+        "ar_unblock": "Blokdan chiqarish",
+        "ar_test": "Telegram test xabari",
+        "ar_test_ok": "Test xabari yuborildi.",
+        "ar_test_fail": "Xabar yuborilmadi: Telegram sozlanmagan yoki tarmoq yo'q.",
+        "ar_log": "Ogohlantirishlar jurnali",
+        "ar_c_ip": "IP manzil", "ar_c_reason": "Sabab", "ar_c_hits": "Hodisalar", "ar_c_last": "Oxirgi hodisa",
+        "ar_c_trap": "Tuzoqda yopiq", "ar_c_status": "Holat", "ar_c_text": "Xabar",
+        "ar_st_sent": "yuborildi", "ar_st_err": "xato", "ar_st_off": "Telegram o'chiq",
+        "blocked_title": "403 — Kirish taqiqlandi",
+        "blocked_text": "Sizning IP manzilingiz xavfsizlik siyosati bo'yicha bloklandi. Universitet axborot xavfsizligi "
+                        "bo'limiga murojaat qiling.",
         "kc_none": "Hozircha faol hujum qayd etilmagan. Sensorlar kuzatuv rejimida.",
         "kc_alert": "KRITIK: maxfiy faylga murojaat qilindi — {name} ({mitre})",
         "live_feed": "Jonli hodisalar oqimi (har 3 soniyada yangilanadi)",
@@ -561,6 +595,30 @@ TRANSLATIONS = {
         "kc_waiting": "watching",
         "kc_session": "Tracked source",
         "kc_events": "events",
+        "ar_title": "Active response: Telegram alerts and IP blocking",
+        "ar_caption": "On a HIGH or CRITICAL attack the IP is blocklisted and a Telegram message is sent to the officer. "
+                      "The trap keeps observing the attacker; once a canary file is downloaded, the trap also closes for that IP.",
+        "ar_blocked": "Blocked IPs",
+        "ar_trap": "Closed in trap",
+        "ar_sent": "Telegram messages",
+        "ar_tg": "Telegram status",
+        "ar_tg_on": "Connected",
+        "ar_tg_off": "Not connected",
+        "ar_tg_off_sub": "Secrets: TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID",
+        "ar_list": "Blocklist (for the real servers)",
+        "ar_none": "No blocked IPs yet.",
+        "ar_rules": "Firewall rules (.txt)",
+        "ar_unblock": "Unblock",
+        "ar_test": "Telegram test message",
+        "ar_test_ok": "Test message sent.",
+        "ar_test_fail": "Not sent: Telegram is not configured or there is no network.",
+        "ar_log": "Alert log",
+        "ar_c_ip": "IP address", "ar_c_reason": "Reason", "ar_c_hits": "Events", "ar_c_last": "Last event",
+        "ar_c_trap": "Closed in trap", "ar_c_status": "Status", "ar_c_text": "Message",
+        "ar_st_sent": "sent", "ar_st_err": "error", "ar_st_off": "Telegram off",
+        "blocked_title": "403 — Access denied",
+        "blocked_text": "Your IP address has been blocked by the security policy. Please contact the university "
+                        "information security office.",
         "kc_none": "No active attack recorded yet. Sensors are in monitoring mode.",
         "kc_alert": "CRITICAL: sensitive file accessed — {name} ({mitre})",
         "live_feed": "Live event stream (refreshes every 3 seconds)",

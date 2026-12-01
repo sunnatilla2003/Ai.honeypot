@@ -154,5 +154,66 @@ class TestRobustness(_TempDB):
         self.assertLessEqual(len(s.fs.nodes["/tmp/fill"]["c"]), MAX_FILE_BYTES)
 
 
+class TestActiveResponse(_TempDB):
+    """Avtomatik javob: IP bloklash va Telegram (tarmoqsiz, soxta yuboruvchi bilan)."""
+
+    def _setup(self):
+        from core.database import get_db
+        from core.engine import HoneypotEngine
+        from core.response import ActiveResponse
+        from core.web_honeypot import WebPortal
+        sent = []
+        resp = ActiveResponse(get_db(), "tok", "42", sender=lambda tok, chat, text: sent.append(text) or True)
+        resp.notify = lambda text, ip="", mitre="": resp._deliver(text, ip, mitre)   # oqimsiz, testda sinxron
+        engine = HoneypotEngine(config.MODE_HYBRID, "live", use_llm=False, responder=resp)
+        return engine, WebPortal(engine), resp, sent
+
+    def test_brute_force_blocks_ip_and_alerts_once(self):
+        engine, _, resp, sent = self._setup()
+        s = engine.open_session("web", "203.0.113.7", "x")
+        for _ in range(5):
+            engine.authenticate(s, "admin", "wrong")
+        ips = [r["ip"] for r in resp.blocklist()]
+        self.assertIn("203.0.113.7", ips)
+        self.assertEqual(sum("T1110" in t for t in sent), 1)            # takroriy xabar yuborilmadi
+        self.assertFalse(resp.is_trap_blocked("203.0.113.7"))           # tuzoq kuzatishda davom etadi
+
+    def test_canary_closes_trap_for_ip(self):
+        engine, portal, resp, sent = self._setup()
+        s = engine.open_session("web", "203.0.113.8", "x")
+        s.auth_success = True
+        portal.handle(s, "GET", "/it-notes", {}, {}, "", {})           # o'qish: kuzatish davom etadi
+        self.assertFalse(resp.is_trap_blocked("203.0.113.8"))
+        portal.handle(s, "GET", "/clients/export", {}, {}, "", {})     # yuklab olish: eshik yopiladi
+        self.assertTrue(resp.is_trap_blocked("203.0.113.8"))
+        code, _, body, _ = portal.handle(s, "GET", "/portal", {}, {}, "", {})
+        self.assertEqual(code, 403)
+        self.assertTrue(any("yuklab olindi" in t for t in sent))
+        resp.unblock("203.0.113.8")
+        self.assertFalse(resp.is_trap_blocked("203.0.113.8"))
+
+    def test_benchmark_source_is_untouched(self):
+        from core.database import get_db
+        from core.engine import HoneypotEngine
+        from core.response import ActiveResponse
+        resp = ActiveResponse(get_db(), sender=lambda *a: True)
+        engine = HoneypotEngine(config.MODE_HYBRID, "benchmark", use_llm=False, responder=resp)
+        s = engine.open_session("web", "198.51.100.9", "x")
+        for _ in range(5):
+            engine.authenticate(s, "admin", "wrong")
+        self.assertEqual(resp.blocklist(), [])
+
+    def test_without_telegram_nothing_is_sent_but_logged(self):
+        from core.database import get_db
+        from core.response import ActiveResponse
+        resp = ActiveResponse(get_db())
+        self.assertFalse(resp.telegram_on)
+        resp.handle({"source": "live", "severity": "critical", "src_ip": "192.0.2.1", "mitre_id": "T1005",
+                     "mitre_name": "Data from Local System", "payload": "GET /clients/export", "ts": 0,
+                     "is_canary_triggered": True})
+        self.assertEqual(resp.notifications()[0]["status"], "o'chirilgan")
+        self.assertIn("iptables -A INPUT -s 192.0.2.1 -j DROP", resp.firewall_rules())
+
+
 if __name__ == "__main__":
     unittest.main()
