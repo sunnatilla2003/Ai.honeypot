@@ -231,5 +231,17 @@ class TestTelegramErrors(unittest.TestCase):
         self.assertIn("Start", ActiveResponse.explain(e))
 
 
+class TestTelegramRecipients(_TempDB):
+    def test_several_chat_ids_each_get_message(self):
+        from core.database import get_db
+        from core.response import ActiveResponse
+        got = []
+        resp = ActiveResponse(get_db(), "tok", "111, 222;-1003", sender=lambda tok, chat, text: got.append(chat) or True)
+        self.assertEqual(resp.chat_ids, ["111", "222", "-1003"])
+        self.assertTrue(resp.send_test())
+        self.assertEqual(got, ["111", "222", "-1003"])
+        self.assertIn("3 ta qabul qiluvchi", resp.notifications()[0]["text"])
+
+
 if __name__ == "__main__":
     unittest.main()

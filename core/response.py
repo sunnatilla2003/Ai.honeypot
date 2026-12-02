@@ -13,7 +13,8 @@ urinsa (canary faylini yuklab olsa, 4-bosqich), tuzoq ham unga eshikni yopadi.
 
 Telegram sozlamasi (Streamlit Secrets yoki muhit o'zgaruvchilari):
   TELEGRAM_BOT_TOKEN = "123456:ABC..."   (@BotFather beradi)
-  TELEGRAM_CHAT_ID   = "123456789"       (xabar boradigan chat yoki guruh)
+  TELEGRAM_CHAT_ID   = "123456789"       (xabar boradigan chat yoki guruh; bir nechta bo'lsa vergul bilan:
+                                          "111111111, 222222222, -1001234567890")
 """
 import html
 import json
@@ -201,16 +202,32 @@ class ActiveResponse:
             return False
         return self._deliver(text, "", "", "Test xabari")
 
+    @property
+    def chat_ids(self):
+        """Bir nechta qabul qiluvchi: vergul, nuqtali vergul yoki bo'sh joy bilan ajratilgan ID lar."""
+        return [c for c in self.chat_id.replace(";", ",").replace(" ", ",").split(",") if c.strip()]
+
     def _deliver(self, text, ip, mitre, summary=None):
         summary = summary or text.split("\n")[0]
-        try:
-            ok = self._send(self.token, self.chat_id, text)
-            self.last_error = "" if ok else "Telegram javobi: ok=false"
-        except Exception as exc:                    # tarmoq yo'q — tizim ishlashda davom etadi
-            ok = False
-            self.last_error = self.explain(exc)
-        self._record("telegram", "yuborildi" if ok else "xato", ip, mitre,
-                     summary if ok else f"[{self.last_error}] {summary}")
+        sent, errors = 0, []
+        for cid in self.chat_ids:                    # har bir xodim yoki guruhga alohida
+            try:
+                if self._send(self.token, cid, text):
+                    sent += 1
+                else:
+                    errors.append(f"{cid}: ok=false")
+            except Exception as exc:                # tarmoq yo'q — tizim ishlashda davom etadi
+                errors.append(f"{cid}: {self.explain(exc)}")
+        ok = sent > 0
+        self.last_error = "; ".join(errors)
+        n = len(self.chat_ids)
+        if ok and not errors:
+            note = summary + (f" · {n} ta qabul qiluvchi" if n > 1 else "")
+        elif ok:
+            note = f"{summary} · {sent}/{n} ta yetdi [{self.last_error}]"
+        else:
+            note = f"[{self.last_error}] {summary}"
+        self._record("telegram", "yuborildi" if ok else "xato", ip, mitre, note)
         return ok
 
     @staticmethod
@@ -241,7 +258,9 @@ class ActiveResponse:
     def config_summary(self):
         tok = self.token
         masked = f"{tok[:6]}…{tok[-4:]}" if len(tok) > 12 else ("yo'q" if not tok else "juda qisqa")
-        return f"token: {masked} · chat_id: {self.chat_id or 'yo‘q'}"
+        ids = self.chat_ids
+        who = ", ".join(ids) if ids else "yo‘q"
+        return f"token: {masked} · chat_id ({len(ids)}): {who}"
 
     @staticmethod
     def _telegram_send(token, chat_id, text):
